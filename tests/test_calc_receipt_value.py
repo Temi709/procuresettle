@@ -218,6 +218,132 @@ class ValidationFailureTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("duplicate receipt line_id 1", result.stderr)
 
+    def test_empty_po_and_receipt_arrays(self) -> None:
+        for name, po, receipt in (
+            ("empty-po", [], {"receipt_id": 1, "quantities": [{"line_id": 1, "quantity_delta": 1}]}),
+            ("empty-receipt", [{"line_id": 1, "ordered_quantity": 1, "unit_price": 1}], {"receipt_id": 1, "quantities": []}),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                po_file = write_json(directory, "po.json", po)
+                receipt_file = write_json(directory, "receipt.json", receipt)
+                result = run_script(po_file, receipt_file)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("contains no lines", result.stderr)
+
+    def test_arrays_over_max_lines(self) -> None:
+        po = [
+            {"line_id": i + 1, "ordered_quantity": 1, "unit_price": 1}
+            for i in range(calculator.MAX_LINES + 1)
+        ]
+        receipt = {
+            "receipt_id": 1,
+            "quantities": [
+                {"line_id": i + 1, "quantity_delta": 1}
+                for i in range(calculator.MAX_LINES + 1)
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            po_file = write_json(directory, "po.json", po)
+            receipt_file = write_json(directory, "receipt.json", receipt)
+            po_result = run_script(po_file, FIXTURES / "receipt-single-line.json")
+            receipt_result = run_script(FIXTURES / "po-single-line.json", receipt_file)
+        self.assertEqual(po_result.returncode, 1)
+        self.assertIn("maximum is 8", po_result.stderr)
+        self.assertEqual(receipt_result.returncode, 1)
+        self.assertIn("maximum is 8", receipt_result.stderr)
+
+    def test_duplicate_po_line_id(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            po_file = write_json(
+                directory,
+                "po.json",
+                [
+                    {"line_id": 1, "ordered_quantity": 1, "unit_price": 1},
+                    {"line_id": 1, "ordered_quantity": 2, "unit_price": 2},
+                ],
+            )
+            result = run_script(po_file, FIXTURES / "receipt-single-line.json")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("duplicate PO line_id", result.stderr)
+
+    def test_accepted_quantity_over_and_equal_to_ordered(self) -> None:
+        over = write_json(
+            tempfile.mkdtemp(),
+            "po.json",
+            [{"line_id": 1, "ordered_quantity": 2, "accepted_quantity": 3, "unit_price": 1}],
+        )
+        over_result = run_script(over, FIXTURES / "receipt-single-line.json")
+        self.assertEqual(over_result.returncode, 1)
+        self.assertIn("accepted_quantity 3 exceeds", over_result.stderr)
+
+        with tempfile.TemporaryDirectory() as directory:
+            po_file = write_json(
+                directory,
+                "po.json",
+                [{"line_id": 1, "ordered_quantity": 2, "accepted_quantity": 2, "unit_price": 1}],
+            )
+            receipt_file = write_json(
+                directory,
+                "receipt.json",
+                {"receipt_id": 1, "quantities": [{"line_id": 1, "quantity_delta": 1}]},
+            )
+            equal_result = run_script(po_file, receipt_file)
+        self.assertEqual(equal_result.returncode, 1)
+        self.assertIn("exceeds remaining quantity 0", equal_result.stderr)
+
+    def test_i128_overflow_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            po_file = write_json(
+                directory,
+                "po.json",
+                [{"line_id": 1, "ordered_quantity": 2, "unit_price": str(calculator.I128_MAX)}],
+            )
+            receipt_file = write_json(
+                directory,
+                "receipt.json",
+                {"receipt_id": 1, "quantities": [{"line_id": 1, "quantity_delta": 2}]},
+            )
+            result = run_script(po_file, receipt_file)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("i128 base-unit limit", result.stderr)
+
+    def test_description_rejects_non_string_and_item_fallback(self) -> None:
+        for key in ("description", "item"):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                po_file = write_json(
+                    directory,
+                    "po.json",
+                    [{
+                        "line_id": 1,
+                        "ordered_quantity": 1,
+                        "unit_price": 1,
+                        key: 123,
+                    }],
+                )
+                result = run_script(po_file, FIXTURES / "receipt-single-line.json")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"'{key}' must be a string", result.stderr)
+
+        with tempfile.TemporaryDirectory() as directory:
+            po_file = write_json(
+                directory,
+                "po.json",
+                [{
+                    "line_id": 1,
+                    "ordered_quantity": 1,
+                    "unit_price": 1,
+                    "item": "Fallback",
+                }],
+            )
+            receipt_file = write_json(
+                directory,
+                "receipt.json",
+                {"receipt_id": 1, "quantities": [{"line_id": 1, "quantity_delta": 1}]},
+            )
+            result = run_script(po_file, receipt_file)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Fallback", result.stdout)
+
     def test_po_id_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             receipt_file = write_json(

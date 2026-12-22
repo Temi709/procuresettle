@@ -1297,18 +1297,6 @@ impl PoSettlement {
             .ok_or(PoError::ArithmeticOverflow)
     }
 
-    /// Returns the accepted quantity for a stored PO line.
-    /// No authorization is required.
-    pub fn get_line_accepted_quantity(env: Env, po_id: u64, line_id: u32) -> Result<u64, PoError> {
-        extend_contract_ttl(&env);
-        let line: PoLine = env
-            .storage()
-            .persistent()
-            .get(&DataKey::Line(po_id, line_id))
-            .ok_or(PoError::NotFound)?;
-        Ok(line.accepted_quantity)
-    }
-
     /// Returns the remaining token value for a line item.
     /// It is calculated as `(ordered_quantity - accepted_quantity) * unit_price`
     /// using checked arithmetic. No authorization is required.

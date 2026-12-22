@@ -35,7 +35,8 @@ STDIN_SINK=/dev/null
 # ---------------------------------------------------------------------------
 
 show_help() {
-    sed -n '^# Usage:' "$0" | sed 's/^# //; s/^#//'
+    sed -n '/^# Usage:/,/^# The default image digest/p' "$0" \
+        | sed '1s/^# *//; 2,$s/^# *//; $d'
     exit 0
 }
 
