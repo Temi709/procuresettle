@@ -1467,23 +1467,36 @@ fn funding_publishes_po_funded_event_with_buyer_and_total_value() {
     );
 }
 
+
 #[test]
 fn funding_before_acceptance_fails_without_moving_tokens_or_state() {
     let f = fixture();
     let lines = valid_lines(&f.env);
     let admin = StellarAssetClient::new(&f.env, &f.token);
+
     admin.mock_all_auths().mint(&f.buyer, &500);
     authorized_create(&f, 61, &lines);
-    let before_buyer = token_balance(&f, &f.buyer);
-    let before_contract = token_balance(&f, &f.contract);
 
-    assert!(f.client().mock_all_auths().try_fund_po(&61).is_err());
+    let po_before = header(&f, 61);
+    let buyer_before = token_balance(&f, &f.buyer);
+    let supplier_before = token_balance(&f, &f.supplier);
+    let contract_before = token_balance(&f, &f.contract);
+    let events_before = f.env.events().all();
 
-    let po = header(&f, 61);
-    assert_eq!(po.status, PoStatus::Draft);
-    assert_eq!(po.funded_value, 0);
-    assert_eq!(token_balance(&f, &f.buyer), before_buyer);
-    assert_eq!(token_balance(&f, &f.contract), before_contract);
+    assert_eq!(
+        f.client().mock_all_auths().try_fund_po(&61),
+        Err(Ok(PoError::InvalidState))
+    );
+
+    assert_eq!(header(&f, 61), po_before);
+    assert_eq!(header(&f, 61).status, PoStatus::Draft);
+    assert_eq!(header(&f, 61).funded_value, 0);
+
+    assert_eq!(token_balance(&f, &f.buyer), buyer_before);
+    assert_eq!(token_balance(&f, &f.supplier), supplier_before);
+    assert_eq!(token_balance(&f, &f.contract), contract_before);
+
+    assert_eq!(f.env.events().all(), events_before);
 }
 
 #[test]
