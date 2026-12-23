@@ -1576,25 +1576,41 @@ fn insufficient_buyer_balance_cannot_leave_false_funded_state() {
     assert_eq!(token_balance(&f, &f.contract), before_contract);
 }
 
+
 #[test]
 fn duplicate_funding_cannot_charge_buyer_twice() {
     let f = fixture();
     let lines = valid_lines(&f.env);
     let admin = StellarAssetClient::new(&f.env, &f.token);
+
     admin.mock_all_auths().mint(&f.buyer, &500);
     create_and_accept(&f, 64, &lines);
+
     f.client().mock_all_auths().fund_po(&64);
-    let buyer_after_first = token_balance(&f, &f.buyer);
-    let contract_after_first = token_balance(&f, &f.contract);
 
-    assert!(f.client().mock_all_auths().try_fund_po(&64).is_err());
+    let po_before = header(&f, 64);
+    let buyer_before = token_balance(&f, &f.buyer);
+    let supplier_before = token_balance(&f, &f.supplier);
+    let contract_before = token_balance(&f, &f.contract);
+    let events_before = f.env.events().all();
 
-    let po = header(&f, 64);
-    assert_eq!(po.status, PoStatus::Funded);
-    assert_eq!(po.funded_value, po.total_value);
-    assert_eq!(token_balance(&f, &f.buyer), buyer_after_first);
-    assert_eq!(token_balance(&f, &f.contract), contract_after_first);
+    assert_eq!(
+        f.client().mock_all_auths().try_fund_po(&64),
+        Err(Ok(PoError::InvalidState))
+    );
+
+    assert_eq!(header(&f, 64), po_before);
+    assert_eq!(po_before.status, PoStatus::Funded);
+    assert_eq!(po_before.funded_value, po_before.total_value);
+
+    assert_eq!(token_balance(&f, &f.buyer), buyer_before);
+    assert_eq!(token_balance(&f, &f.supplier), supplier_before);
+    assert_eq!(token_balance(&f, &f.contract), contract_before);
+
+    assert_eq!(f.env.events().all(), events_before);
 }
+
+
 
 #[test]
 fn fund_cancelled_po_returns_invalid_state() {
