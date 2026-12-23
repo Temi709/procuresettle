@@ -962,29 +962,94 @@ fn empty_line_collection_is_rejected() {
     assert!(f.client().try_get_po(&55).is_err());
 }
 
+
 #[test]
-fn duplicate_line_id_is_rejected_without_partial_state() {
+fn duplicate_adjacent_line_ids_return_exact_error_without_partial_state() {
     let f = fixture();
+
     let lines = soroban_sdk::vec![
         &f.env,
         LineInput {
             line_id: 1,
             ordered_quantity: 4,
-            unit_price: 2
+            unit_price: 2,
         },
         LineInput {
             line_id: 1,
             ordered_quantity: 2,
-            unit_price: 7
+            unit_price: 7,
         },
     ];
-    let result =
-        f.client()
-            .mock_all_auths()
-            .try_create_po(&47, &f.buyer, &f.supplier, &f.token, &lines);
-    assert!(result.is_err());
-    assert!(f.client().try_get_po(&47).is_err());
-    assert!(f.client().try_get_line(&47, &1).is_err());
+
+    let result = f
+        .client()
+        .mock_all_auths()
+        .try_create_po(&47, &f.buyer, &f.supplier, &f.token, &lines);
+
+    assert_eq!(result, Err(Ok(PoError::DuplicateLineId)));
+
+    assert_eq!(
+        f.client().try_get_po(&47),
+        Err(Ok(PoError::NotFound))
+    );
+    assert_eq!(
+        f.client().try_get_line(&47, &1),
+        Err(Ok(PoError::NotFound))
+    );
+
+    assert!(
+        f.env.events().all().events().is_empty(),
+        "Duplicate line IDs must not emit creation events"
+    );
+}
+
+
+#[test]
+fn duplicate_non_adjacent_line_ids_return_exact_error_without_partial_state() {
+    let f = fixture();
+
+    let lines = soroban_sdk::vec![
+        &f.env,
+        LineInput {
+            line_id: 1,
+            ordered_quantity: 4,
+            unit_price: 2,
+        },
+        LineInput {
+            line_id: 2,
+            ordered_quantity: 3,
+            unit_price: 5,
+        },
+        LineInput {
+            line_id: 1,
+            ordered_quantity: 2,
+            unit_price: 7,
+        },
+    ];
+
+    let result = f
+        .client()
+        .mock_all_auths()
+        .try_create_po(&56, &f.buyer, &f.supplier, &f.token, &lines);
+
+    assert_eq!(result, Err(Ok(PoError::DuplicateLineId)));
+
+    assert_eq!(
+        f.client().try_get_po(&56),
+        Err(Ok(PoError::NotFound))
+    );
+
+    for line_id in [1_u32, 2_u32] {
+        assert_eq!(
+            f.client().try_get_line(&56, &line_id),
+            Err(Ok(PoError::NotFound))
+        );
+    }
+
+    assert!(
+        f.env.events().all().events().is_empty(),
+        "Non-adjacent duplicate line IDs must not emit creation events"
+    );
 }
 
 #[test]
@@ -1017,48 +1082,83 @@ fn duplicate_po_id_does_not_overwrite_header_or_lines() {
 }
 
 #[test]
-fn multiplication_overflow_is_rejected_before_persistence() {
+
+#[test]
+fn multiplication_overflow_returns_exact_error_without_partial_state() {
     let f = fixture();
     let lines = soroban_sdk::vec![
         &f.env,
         LineInput {
             line_id: 1,
             ordered_quantity: u64::MAX,
-            unit_price: i128::MAX
+            unit_price: i128::MAX,
         },
     ];
-    let result =
-        f.client()
-            .mock_all_auths()
-            .try_create_po(&49, &f.buyer, &f.supplier, &f.token, &lines);
-    assert!(result.is_err());
-    assert!(f.client().try_get_po(&49).is_err());
-    assert!(f.client().try_get_line(&49, &1).is_err());
+
+    let result = f
+        .client()
+        .mock_all_auths()
+        .try_create_po(&49, &f.buyer, &f.supplier, &f.token, &lines);
+
+    assert_eq!(result, Err(Ok(PoError::ArithmeticOverflow)));
+
+    assert_eq!(
+        f.client().try_get_po(&49),
+        Err(Ok(PoError::NotFound))
+    );
+    assert_eq!(
+        f.client().try_get_line(&49, &1),
+        Err(Ok(PoError::NotFound))
+    );
+
+    assert!(
+        f.env.events().all().events().is_empty(),
+        "Failed PO creation must not emit events"
+    );
 }
 
 #[test]
-fn aggregate_total_overflow_is_rejected_before_persistence() {
+
+#[test]
+fn aggregate_total_overflow_returns_exact_error_without_partial_state() {
     let f = fixture();
     let lines = soroban_sdk::vec![
         &f.env,
         LineInput {
             line_id: 1,
             ordered_quantity: 1,
-            unit_price: i128::MAX
+            unit_price: i128::MAX,
         },
         LineInput {
             line_id: 2,
             ordered_quantity: 1,
-            unit_price: 1
+            unit_price: 1,
         },
     ];
-    let result =
-        f.client()
-            .mock_all_auths()
-            .try_create_po(&50, &f.buyer, &f.supplier, &f.token, &lines);
-    assert!(result.is_err());
-    assert!(f.client().try_get_po(&50).is_err());
-    assert!(f.client().try_get_line(&50, &1).is_err());
+
+    let result = f
+        .client()
+        .mock_all_auths()
+        .try_create_po(&50, &f.buyer, &f.supplier, &f.token, &lines);
+
+    assert_eq!(result, Err(Ok(PoError::ArithmeticOverflow)));
+
+    assert_eq!(
+        f.client().try_get_po(&50),
+        Err(Ok(PoError::NotFound))
+    );
+
+    for line_id in [1_u32, 2_u32] {
+        assert_eq!(
+            f.client().try_get_line(&50, &line_id),
+            Err(Ok(PoError::NotFound))
+        );
+    }
+
+    assert!(
+        f.env.events().all().events().is_empty(),
+        "Failed PO creation must not emit events"
+    );
 }
 
 #[test]
@@ -1166,15 +1266,35 @@ fn line_count_boundary_validation_7_8_9() {
 }
 
 #[test]
+
+#[test]
 fn buyer_cannot_be_its_own_supplier() {
     let f = fixture();
     let lines = valid_lines(&f.env);
+
     let result = f
         .client()
         .mock_all_auths()
         .try_create_po(&53, &f.buyer, &f.buyer, &f.token, &lines);
-    assert!(result.is_err());
-    assert!(f.client().try_get_po(&53).is_err());
+
+    assert_eq!(result, Err(Ok(PoError::InvalidParties)));
+
+    assert_eq!(
+        f.client().try_get_po(&53),
+        Err(Ok(PoError::NotFound))
+    );
+
+    for line_id in [1_u32, 2_u32] {
+        assert_eq!(
+            f.client().try_get_line(&53, &line_id),
+            Err(Ok(PoError::NotFound))
+        );
+    }
+
+    assert!(
+        f.env.events().all().events().is_empty(),
+        "Invalid parties must not produce PO creation events"
+    );
 }
 
 #[test]
@@ -3550,6 +3670,100 @@ fn fresh_funded_mutual_cancel_refunds_full_value() {
     assert_eq!(token_balance(&f, &f.supplier), 0);
     assert_po_conservation(&f, 206);
 }
+
+
+#[test]
+fn get_po_refunded_value_returns_correct_values_across_lifecycle_states() {
+    let f = fixture();
+
+    // 1. Draft PO: no refund has occurred.
+    let draft_lines = valid_lines(&f.env);
+    authorized_create(&f, 301, &draft_lines);
+
+    assert_eq!(f.client().get_po_refunded_value(&301), 0);
+
+    // 2. Accepted PO: no refund has occurred.
+    authorized_accept(&f, 301);
+
+    assert_eq!(f.client().get_po_refunded_value(&301), 0);
+
+    // 3. Funded PO: no refund has occurred.
+    funded_flagship(&f, 302);
+
+    assert_eq!(f.client().get_po_refunded_value(&302), 0);
+
+    // 4. Closed PO: full settlement, no refund.
+    funded_flagship(&f, 303);
+
+    let full_delivery = soroban_sdk::vec![
+        &f.env,
+        ReceiptQuantityInput {
+            line_id: 1,
+            quantity_delta: 10,
+        },
+        ReceiptQuantityInput {
+            line_id: 2,
+            quantity_delta: 8,
+        },
+    ];
+
+    authorized_submit(&f, 303, 1, &full_delivery);
+
+    assert_eq!(authorized_settle(&f, 303, 1), 100);
+    assert_eq!(header(&f, 303).status, PoStatus::Closed);
+    assert_eq!(f.client().get_po_refunded_value(&303), 0);
+
+    // 5. Accepted -> Cancelled without funding: no refund.
+    let unfunded_lines = valid_lines(&f.env);
+    create_and_accept(&f, 304, &unfunded_lines);
+
+    authorized_cancel(&f, 304);
+
+    assert_eq!(header(&f, 304).status, PoStatus::Cancelled);
+    assert_eq!(f.client().get_po_refunded_value(&304), 0);
+
+    // 6. Funded -> Cancelled without prior settlements:
+    // the complete funded amount must be refunded.
+    funded_flagship(&f, 305);
+
+    authorized_cancel(&f, 305);
+
+    assert_eq!(header(&f, 305).status, PoStatus::Cancelled);
+    assert_eq!(header(&f, 305).paid_value, 0);
+    assert_eq!(f.client().get_po_refunded_value(&305), 100);
+
+    // 7. Funded -> Partially settled -> Cancelled:
+    // only the unpaid balance must be refunded.
+    funded_flagship(&f, 306);
+
+    let partial_delivery = valid_receipt(&f);
+    authorized_submit(&f, 306, 1, &partial_delivery);
+
+    assert_eq!(authorized_settle(&f, 306, 1), 56);
+
+    authorized_cancel(&f, 306);
+
+    let cancelled_po = header(&f, 306);
+
+    assert_eq!(cancelled_po.status, PoStatus::Cancelled);
+    assert_eq!(cancelled_po.funded_value, 100);
+    assert_eq!(cancelled_po.paid_value, 56);
+    assert_eq!(cancelled_po.refunded_value, 44);
+
+    assert_eq!(f.client().get_po_refunded_value(&306), 44);
+}
+
+
+#[test]
+fn get_po_refunded_value_returns_not_found_for_unknown_po() {
+    let f = fixture();
+
+    assert_eq!(
+        f.client().try_get_po_refunded_value(&999),
+        Err(Ok(PoError::NotFound))
+    );
+}
+
 
 #[test]
 fn failed_refund_transfer_rolls_back_mutual_cancellation() {
